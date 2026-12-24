@@ -120,7 +120,7 @@ public struct FolderIndex: Codable, Equatable, Sendable {
                     try walk(child, prefix: path + "/", depth: depth + 1, checkStop: checkStop)
                 } else if type == S_IFREG {
                     guard request.filter.isEmpty ||
-                        name.range(of: request.filter, options: [.literal, .caseInsensitive]) != nil else { continue }
+                        name.range(of: request.filter, options: .caseInsensitive) != nil else { continue }
                     if request.kind == .outline && !["md", "markdown"].contains((name as NSString).pathExtension.lowercased()) {
                         continue
                     }
@@ -184,14 +184,25 @@ public struct FolderIndex: Codable, Equatable, Sendable {
             var rest = text[...]
             if rest.first == "\u{FEFF}" { rest = rest.dropFirst() }
             var number = 0
-            var fence: (mark: Character, length: Int)?
+            // indent is the content column of a fence opened on a list-marker line, otherwise 0.
+            var fence: (mark: Character, length: Int, indent: Int)?
             while !rest.isEmpty {
                 if number % 128 == 0 { try checkStop() }
                 number += 1
                 let end = rest.firstIndex(where: \.isNewline) ?? rest.endIndex
                 var line = rest[..<end]
                 rest = rest[end...].dropFirst()
-                for _ in 0..<3 where line.first == " " { line = line.dropFirst() }
+                let spaces = line.prefix(while: { $0 == " " }).count
+                // A less indented line ends the list item, and an unclosed fence with it.
+                if let indent = fence?.indent, spaces < indent,
+                   let next = line.dropFirst(spaces).first, next != "\t" { fence = nil }
+                line = line.dropFirst(min(spaces, 3 + (fence?.indent ?? 0)))
+                var indent = 0
+                if fence == nil, let content = Self.listItemContent(line) {
+                    // Deeper content is indented 4 or more, where no heading or fence is read anyway.
+                    let column = spaces + line[..<content.startIndex].count
+                    if column <= 3 { (line, indent) = (content, column) }
+                }
                 guard let first = line.first else { continue }
                 if first == "`" || first == "~" {
                     let width = line.prefix(while: { $0 == first }).count
@@ -201,11 +212,11 @@ public struct FolderIndex: Codable, Equatable, Sendable {
                             fence = nil
                         }
                     } else if width >= 3, first != "`" || !tail.contains("`") {
-                        fence = (first, width)
+                        fence = (first, width, indent)
                     }
                     continue
                 }
-                guard fence == nil, first == "#" else { continue }
+                guard fence == nil, indent == 0, first == "#" else { continue }
                 let level = line.prefix(while: { $0 == "#" }).count
                 let body = line.dropFirst(level)
                 guard level <= 6, body.isEmpty || body.first == " " || body.first == "\t" else { continue }
@@ -225,6 +236,19 @@ public struct FolderIndex: Codable, Equatable, Sendable {
                 result.append(Heading(line: number, level: level, text: title))
             }
             return result
+        }
+
+        // The text after a single "-", "*", "+", "1." or "1)" marker.
+        static func listItemContent(_ line: Substring) -> Substring? {
+            var rest = line.dropFirst()
+            if let first = line.first, first.isASCII, first.isNumber {
+                guard rest.first == "." || rest.first == ")" else { return nil }
+                rest = rest.dropFirst()
+            } else if line.first != "-", line.first != "*", line.first != "+" {
+                return nil
+            }
+            guard rest.first == " " else { return nil }
+            return rest.drop(while: { $0 == " " })
         }
     }
 }

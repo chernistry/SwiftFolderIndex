@@ -123,6 +123,57 @@ final class ScanTests: XCTestCase {
         XCTAssertEqual(index.entries.first?.headings.map(\.text), ["Hello", "World"])
     }
 
+    func testFencesOpenedAfterListAndQuoteMarkersKeepEveryRealHeading() throws {
+        let cases: [(name: String, lines: [String], headings: [String])] = [
+            ("bullet", ["- ```sh", "  # code", "  ```", "", "# Real"], ["Real"]),
+            ("star-tilde", ["* ~~~", "  # code", "  ~~~", "# Real"], ["Real"]),
+            ("ordered", ["1. ```", "   # code", "   ```", "# Real"], ["Real"]),
+            ("ordered-wide", ["10) ```", "    # code", "", "    ```", "# Real"], ["Real"]),
+            ("nested", ["- - ```", "    # code", "    ```", "# Real"], ["Real"]),
+            ("nested-indented", ["- a", "  + ```", "    # code", "    ```", "# Real"], ["Real"]),
+            ("quote", ["> ```", "> # code", "> ```", "# Real"], ["Real"]),
+            ("quote-in-list", ["- > ```", "  > # code", "  > ```", "# Real"], ["Real"]),
+            ("tab", ["-\t```", "\t# code", "\t```", "# Real"], ["Real"]),
+            ("content-is-not-a-closer", ["- ```", "  - ```", "  # code", "  ```", "# Real"], ["Real"]),
+            ("open-in-quote", ["> ```", "> # code", "# Real"], ["Real"]),
+            ("open-in-list", ["- ```", "  # code", "# Real"], ["Real"]),
+            ("open-at-top", ["```", "# code", "- ```", "# code"], []),
+            ("after-ended-item", ["- ```", "```", "# code", "```", "# Real"], ["Real"]),
+            ("inline-code", ["- `a` item", "- ```b``` item", "1. run `c`", "> `d`", "- - -", "# Real"], ["Real"]),
+            ("indented-code", ["-     ```", ">     ```", "# Real"], ["Real"]),
+            ("indented-closer", ["- ```", "  # code", "     ```", "  # Real"], ["Real"]),
+            ("tab-content", ["- ```", "\t# code", "  # code", "  ```", "# Real"], ["Real"]),
+            ("heading-after-marker", ["- # item", "1. # item", "# Real"], ["Real"])
+        ]
+        for item in cases {
+            try write("\(item.name).md", item.lines.joined(separator: "\n"))
+        }
+        let index = try FolderIndex.collect(request(.outline)) {}
+        XCTAssertEqual(index.entries.count, cases.count)
+        for item in cases {
+            let entry = index.entries.first { $0.path == "\(item.name).md" }
+            XCTAssertEqual(entry?.headings.map(\.text), item.headings, item.name)
+        }
+    }
+
+    func testFilterMatchesCanonicallyEquivalentNames() throws {
+        let composed = "\u{E9}", decomposed = "e\u{301}"
+        // POSIX keeps the exact bytes; Foundation URLs would decompose both names.
+        for name in ["nfc-\(composed).txt", "nfd-\(decomposed).txt"] {
+            let fd = open(root.path + "/" + name, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+            XCTAssertGreaterThanOrEqual(fd, 0)
+            close(fd)
+        }
+        let stored = try FolderIndex.collect(request()) {}.entries.map { Array($0.path.utf8) }
+        XCTAssertEqual(stored, [Array("nfc-\(composed).txt".utf8), Array("nfd-\(decomposed).txt".utf8)])
+        for filter in [composed, decomposed, "\u{C9}"] {
+            let index = try FolderIndex.collect(request(.inventory, filter)) {}
+            XCTAssertEqual(index.entries.count, 2, "filter bytes \(Array(filter.utf8))")
+        }
+        // A base letter alone treats both forms alike.
+        XCTAssertTrue(try FolderIndex.collect(request(.inventory, "-e")) {}.entries.isEmpty)
+    }
+
     func testRefusesRootAndRemoteURLs() throws {
         XCTAssertThrowsError(try FolderIndex.collect(.init(root: URL(fileURLWithPath: "/"))))
         let remote = try XCTUnwrap(URL(string: "https://example.org/folder"))
