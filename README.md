@@ -4,12 +4,12 @@ A Swift package for macOS 14 and later. It lists relative paths and sizes or ext
 
 ## Install
 
-No version is tagged yet, so depend on the branch (or pin a commit with `revision:`):
+Add the package to your manifest:
 
 ```swift
 // Package.swift
 dependencies: [
-    .package(url: "https://github.com/chernistry/SwiftFolderIndex.git", branch: "main")
+    .package(url: "https://github.com/chernistry/SwiftFolderIndex.git", from: "0.1.0")
 ],
 targets: [
     .target(name: "MyTarget", dependencies: [
