@@ -44,3 +44,7 @@ Change detection is best effort. A file deleted, replaced or resized between lis
 ## Test
 
 Run `swift test` on a Mac with Swift 6. The tests create disposable folders from scratch. They cover links, filtering, Unicode names, heading syntax, the 4 MiB per-file, 10,000-heading and 2,000-match limits, and stopping from `checkStop`. They do not cover `Task` cancellation or the 32 MiB, 1 MiB, 50,000-entry and 64-level limits.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).
